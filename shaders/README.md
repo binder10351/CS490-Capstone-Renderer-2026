@@ -94,9 +94,9 @@ reproduce an environment-lit sample viewer.
 
 ## Cascaded directional shadows
 
-`shadow.vert` and `shadow.frag` render three 2048×2048 depth layers before the
+`shadow.vert` and `shadow.frag` render three 1024×1024 depth layers before the
 scene pass. Frame set binding 2 holds the std140 `ShadowUniforms` block (three
-light matrices, camera view, split depths, controls); binding 3 is a nearest
+light matrices, camera view, split depths, controls); binding 3 is a linear
 comparison `sampler2DArrayShadow`. Each frame in flight owns its array, layer
 views, framebuffers, and uniform buffer. Render-pass dependencies transition
 individual layers from depth writes to fragment sampling.
@@ -108,9 +108,9 @@ and mirrored/double-sided variants. The mask pass shares `material_uniforms.glsl
 with the scene shaders and applies the same alpha factor/texture/vertex cutoff.
 Blended meshes and guides do not cast. No camera depth prepass is required.
 
-`shadow_sampling.glsl` selects a cascade by camera depth and averages 16 nearest
-comparisons in a 4×4 tent PCF kernel. Separable weights vary continuously with
-subtexel position and sum to 16, preserving fully lit/shadowed interiors. Offsets
+`shadow_sampling.glsl` selects a cascade by camera depth and uses four bilinear
+comparison lookups to reproduce a 4�4 tent PCF kernel. Separable weights vary continuously with
+subtexel position and sum to 16 across the four lookups, preserving fully lit/shadowed interiors. Offsets
 use the actual map dimensions; the white comparison border keeps outside taps
 lit. Explicit zero gradients select mip 0. It shadows the
 world light's direct contribution in both GGX and Blinn–Phong; ambient/emissive

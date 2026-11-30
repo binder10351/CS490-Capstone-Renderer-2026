@@ -33,10 +33,11 @@ void Renderer::createShadowResources() {
     for (const auto candidate : {VK_FORMAT_D32_SFLOAT, VK_FORMAT_D16_UNORM}) {
         VkFormatProperties properties{};
         vkGetPhysicalDeviceFormatProperties(physicalDevice_, candidate, &properties);
-        const auto required = VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT;
+        const auto required = VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT |
+            VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
         if ((properties.optimalTilingFeatures & required) == required) { format = candidate; break; }
     }
-    if (format == VK_FORMAT_UNDEFINED) throw std::runtime_error("No sampleable shadow depth format");
+    if (format == VK_FORMAT_UNDEFINED) throw std::runtime_error("No linearly filterable shadow depth format");
     const VkAttachmentDescription depth{.format = format, .samples = VK_SAMPLE_COUNT_1_BIT,
         .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR, .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
         .stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE, .stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE,
@@ -65,14 +66,14 @@ void Renderer::createShadowResources() {
             .subresourceRange = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, shadowCascadeCount}};
         checkShadow(vkCreateImageView(device_, &view, nullptr, &frame.map.imageView), "Creating shadow array view");
         const VkSamplerCreateInfo sampler{.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO,
-            .magFilter = VK_FILTER_NEAREST, .minFilter = VK_FILTER_NEAREST,
+            .magFilter = VK_FILTER_LINEAR, .minFilter = VK_FILTER_LINEAR,
             .mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST,
             .addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER,
             .addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER,
             .addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER,
             .compareEnable = VK_TRUE, .compareOp = VK_COMPARE_OP_LESS_OR_EQUAL,
             .borderColor = VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE};
-        // PCF weights and depth comparisons are combined in shadow_sampling.glsl.
+        // Bilinear comparisons combine paired PCF taps in shadow_sampling.glsl.
         checkShadow(vkCreateSampler(device_, &sampler, nullptr, &frame.map.sampler), "Creating shadow comparison sampler");
         for (std::uint32_t layer = 0; layer < shadowCascadeCount; ++layer) {
             view.viewType = VK_IMAGE_VIEW_TYPE_2D;

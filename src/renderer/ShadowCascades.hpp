@@ -7,7 +7,7 @@
 #include <stdexcept>
 
 inline constexpr std::uint32_t shadowCascadeCount = 3;
-inline constexpr std::uint32_t shadowMapResolution = 2048;
+inline constexpr std::uint32_t shadowMapResolution = 1024;
 
 struct ShadowCascades {
     std::array<glm::mat4, shadowCascadeCount> lightViewProjection{};

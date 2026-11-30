@@ -14,7 +14,9 @@ Install these tools before building on Windows:
   provides the Vulkan headers, loader library, validation layers, and shader
   tools used by this project.
 - **[vcpkg](https://github.com/microsoft/vcpkg).** Clone it to a stable local
-  folder and run `bootstrap-vcpkg.bat` once to create `vcpkg.exe`.
+  folder using Git and run `bootstrap-vcpkg.bat` once to create `vcpkg.exe`.
+  Keep its `.git` directory: the pinned versions in `vcpkg.json` require Git
+  history, so a downloaded source ZIP is insufficient.
 - **Git.** CMake uses it to retrieve tinygltf on the first configuration.
 
 You do **not** need to install or copy SDL3, VMA, tinygltf, or Dear ImGui manually. CMake
@@ -34,6 +36,22 @@ cmake --build build --config Debug
 
 Use the actual installation paths on your computer. Do not copy dependencies
 into this repository.
+
+When using VS Code CMake Tools, set `cmake.configureSettings` in your local
+`.vscode/settings.json` so its Configure command also uses vcpkg:
+
+```json
+{
+  "cmake.configureSettings": {
+    "CMAKE_TOOLCHAIN_FILE": "C:/vcpkg/scripts/buildsystems/vcpkg.cmake",
+    "VCPKG_TARGET_TRIPLET": "x64-windows"
+  }
+}
+```
+
+Replace the toolchain path with your Git clone's location. If you previously
+configured without it, run **CMake: Delete Cache and Reconfigure** once, then
+**CMake: Build**.
 
 ## Ownership boundaries
 
@@ -173,13 +191,13 @@ transforms, and mesh instancing work for both `.gltf` and `.glb` files.
 ## Directional shadows
 
 The world light casts PCF-filtered shadows using **three cascades**, enabled by default.
-Each frame renders three 2048×2048 light-space depth layers before the main HDR
-scene pass. The fragment shader averages 16 depth comparisons in a 4×4 tent PCF
+Each frame renders three 1024×1024 light-space depth layers before the main HDR
+scene pass. The fragment shader uses four bilinear comparison lookups for a 4�4 tent PCF
 kernel, with weights that vary smoothly between shadow texels, in the cascade
 selected by camera-space depth. No extra render pass is needed. Only direct world-light diffuse
 and specular illumination is shadowed; ambient and emissive terms are preserved.
 
-The **Shadows** menu controls enable/disable, distance (default 100 world units),
+The **Shadows** menu controls enable/disable, distance (default 50 world units),
 strength, depth bias, slope bias, and cascade colors (near red, middle green, far
 blue). Surfaces beyond the shadow distance are unshadowed. Filtering softens
 shadow-map stair stepping; cascade boundaries can still be visible, and bias

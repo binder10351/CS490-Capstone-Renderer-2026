@@ -9,23 +9,24 @@ int shadowCascade() {
 
 float filteredShadowVisibility(vec2 uv, int cascade, float depth) {
     vec2 mapSize = vec2(textureSize(shadowMaps, 0).xy);
-    // Center the kernel on the receiver, interpolating its weights as it moves
-    // between texels. A fixed nearest-sampled grid would still move in steps.
+    // Pair adjacent tent weights into four bilinear comparison lookups.
+    // Each axis has weights (1-f, 2-f, 1+f, f), summing to four.
     vec2 texelPosition = uv * mapSize - 0.5;
     vec2 base = floor(texelPosition);
     vec2 fraction = fract(texelPosition);
-    float visibility = 0.0;
-    for (int y = -1; y <= 2; ++y) {
-        for (int x = -1; x <= 2; ++x) {
-            vec2 offset = vec2(x, y);
-            vec2 weight = max(vec2(0.0), vec2(2.0) - abs(offset - fraction));
-            vec2 sampleUv = (base + offset + 0.5) / mapSize;
-            // Explicit gradients avoid derivatives across cascade/coverage branches.
-            visibility += weight.x * weight.y * textureGrad(shadowMaps,
-                vec4(sampleUv, float(cascade), depth), vec2(0.0), vec2(0.0));
-        }
-    }
-    // Each axis's tent weights sum to four. Average comparisons, not depths.
+    vec2 lowWeight = 3.0 - 2.0 * fraction;
+    vec2 highWeight = 1.0 + 2.0 * fraction;
+    vec2 lowUv = (base - 1.0 + (2.0 - fraction) / lowWeight + 0.5) / mapSize;
+    vec2 highUv = (base + 1.0 + fraction / highWeight + 0.5) / mapSize;
+    // Explicit gradients avoid derivatives across cascade/coverage branches.
+    float visibility = lowWeight.x * lowWeight.y * textureGrad(shadowMaps,
+        vec4(lowUv, float(cascade), depth), vec2(0.0), vec2(0.0));
+    visibility += highWeight.x * lowWeight.y * textureGrad(shadowMaps,
+        vec4(highUv.x, lowUv.y, float(cascade), depth), vec2(0.0), vec2(0.0));
+    visibility += lowWeight.x * highWeight.y * textureGrad(shadowMaps,
+        vec4(lowUv.x, highUv.y, float(cascade), depth), vec2(0.0), vec2(0.0));
+    visibility += highWeight.x * highWeight.y * textureGrad(shadowMaps,
+        vec4(highUv, float(cascade), depth), vec2(0.0), vec2(0.0));
     return visibility / 16.0;
 }
 

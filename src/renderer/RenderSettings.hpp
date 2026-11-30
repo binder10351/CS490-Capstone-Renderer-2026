@@ -8,7 +8,7 @@ struct RenderSettings {
     glm::vec3 worldLightColor{1.0f};
     glm::vec3 worldLightDirection{-0.4f, -1.0f, -0.5f};
     bool shadows = true;
-    float shadowDistance = 100.0f;
+    float shadowDistance = 50.0f;
     float shadowStrength = 1.0f;
     float shadowBias = 0.0002f; // Normalized shadow depth; scene-scale dependent.
     float shadowSlopeBias = 1.75f;
