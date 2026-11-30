@@ -219,7 +219,8 @@ std::array<VkDescriptorSet, maxFramesInFlight> frameDescriptorSets_{};
     VkCommandPool commandPool_ = VK_NULL_HANDLE;
     std::array<VkCommandBuffer, maxFramesInFlight> commandBuffers_{};
     std::array<VkSemaphore, maxFramesInFlight> imageAvailable_{};
-    std::array<VkSemaphore, maxFramesInFlight> renderFinished_{};
+    // One render-finished semaphore per swapchain image.
+    std::vector<VkSemaphore> renderFinished_;
     std::array<VkFence, maxFramesInFlight> inFlight_{};
     std::uint32_t currentFrame_ = 0;
 };

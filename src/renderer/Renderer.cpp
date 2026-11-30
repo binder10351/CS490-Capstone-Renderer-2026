@@ -1,4 +1,11 @@
 #define VMA_IMPLEMENTATION
+#ifdef __APPLE__
+#ifndef VK_ENABLE_BETA_EXTENSIONS
+#define VK_ENABLE_BETA_EXTENSIONS
+#endif
+#include <vulkan/vulkan.h>
+#endif
+
 #include "Renderer.hpp"
 #include "PrepareMesh.hpp"
 #include "scene/GltfDocument.hpp"
@@ -135,7 +142,6 @@ Renderer::~Renderer() {
             destroyBuffer(material.uniformBuffer);
         }
         for (std::uint32_t i = 0; i < maxFramesInFlight; ++i) {
-            vkDestroySemaphore(device_, renderFinished_[i], nullptr);
             vkDestroySemaphore(device_, imageAvailable_[i], nullptr);
             vkDestroyFence(device_, inFlight_[i], nullptr);
         }
@@ -324,7 +330,38 @@ void Renderer::createDevice() {
         VK_KHR_SWAPCHAIN_EXTENSION_NAME
     };
 #endif
-    const VkDeviceCreateInfo info{.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, .queueCreateInfoCount = static_cast<std::uint32_t>(queues.size()), .pQueueCreateInfos = queues.data(), .enabledExtensionCount =
+    // Enable supported Vulkan portability features on macOS.
+#ifdef __APPLE__
+    VkPhysicalDevicePortabilitySubsetFeaturesKHR supportedPortability{};
+    supportedPortability.sType =
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PORTABILITY_SUBSET_FEATURES_KHR;
+
+    VkPhysicalDeviceFeatures2 supportedFeatures{};
+    supportedFeatures.sType =
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
+    supportedFeatures.pNext = &supportedPortability;
+
+    vkGetPhysicalDeviceFeatures2(
+        physicalDevice_, &supportedFeatures);
+
+    VkPhysicalDevicePortabilitySubsetFeaturesKHR enabledPortability{};
+    enabledPortability.sType =
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PORTABILITY_SUBSET_FEATURES_KHR;
+
+    enabledPortability.triangleFans =
+        supportedPortability.triangleFans;
+
+    enabledPortability.mutableComparisonSamplers =
+        supportedPortability.mutableComparisonSamplers;
+
+    const void* deviceFeatureChain = &enabledPortability;
+#else
+    const void* deviceFeatureChain = nullptr;
+#endif
+
+    const VkDeviceCreateInfo info{
+        .sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
+        .pNext = deviceFeatureChain, .queueCreateInfoCount = static_cast<std::uint32_t>(queues.size()), .pQueueCreateInfos = queues.data(), .enabledExtensionCount =
     static_cast<uint32_t>(std::size(extensions)), .ppEnabledExtensionNames = extensions};
     check(vkCreateDevice(physicalDevice_, &info, nullptr, &device_), "Creating logical device");
     vkGetDeviceQueue(device_, queueFamilies_.graphics, 0, &graphicsQueue_);
@@ -1679,6 +1716,18 @@ void Renderer::createSwapchain() {
     vkGetSwapchainImagesKHR(device_, swapchain_, &imageCount, nullptr);
     swapchainImages_.resize(imageCount);
     vkGetSwapchainImagesKHR(device_, swapchain_, &imageCount, swapchainImages_.data());
+    // Allocate one render-finished semaphore per swapchain image.
+    renderFinished_.resize(imageCount, VK_NULL_HANDLE);
+
+    const VkSemaphoreCreateInfo semaphore{
+        .sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO
+    };
+
+    for (auto& renderSemaphore : renderFinished_) {
+        check(vkCreateSemaphore(device_, &semaphore, nullptr,
+            &renderSemaphore), "Creating swapchain render semaphore");
+    }
+
     swapchainImageViews_.resize(imageCount);
     for (std::uint32_t i = 0; i < imageCount; ++i) {
         const VkImageViewCreateInfo view{.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = swapchainImages_[i], .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = swapchainFormat_, .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
@@ -1970,7 +2019,6 @@ void Renderer::createSyncObjects() {
     const VkFenceCreateInfo fence{.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO, .flags = VK_FENCE_CREATE_SIGNALED_BIT};
     for (std::uint32_t i = 0; i < maxFramesInFlight; ++i) {
         check(vkCreateSemaphore(device_, &semaphore, nullptr, &imageAvailable_[i]), "Creating image semaphore");
-        check(vkCreateSemaphore(device_, &semaphore, nullptr, &renderFinished_[i]), "Creating render semaphore");
         check(vkCreateFence(device_, &fence, nullptr, &inFlight_[i]), "Creating frame fence");
     }
 }
@@ -2144,9 +2192,9 @@ void Renderer::drawFrame(const Scene& scene, const Camera& camera, bool showGuid
     updateShadows(scene, camera, settings);
     recordCommandBuffer(commandBuffers_[currentFrame_], imageIndex, scene, camera, showGuides, settings, uiDrawData);
     const VkPipelineStageFlags waitStage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-    const VkSubmitInfo submit{.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .waitSemaphoreCount = 1, .pWaitSemaphores = &imageAvailable_[currentFrame_], .pWaitDstStageMask = &waitStage, .commandBufferCount = 1, .pCommandBuffers = &commandBuffers_[currentFrame_], .signalSemaphoreCount = 1, .pSignalSemaphores = &renderFinished_[currentFrame_]};
+    const VkSubmitInfo submit{.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .waitSemaphoreCount = 1, .pWaitSemaphores = &imageAvailable_[currentFrame_], .pWaitDstStageMask = &waitStage, .commandBufferCount = 1, .pCommandBuffers = &commandBuffers_[currentFrame_], .signalSemaphoreCount = 1, .pSignalSemaphores = &renderFinished_[imageIndex]};
     check(vkQueueSubmit(graphicsQueue_, 1, &submit, inFlight_[currentFrame_]), "Submitting frame");
-    const VkPresentInfoKHR present{.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, .waitSemaphoreCount = 1, .pWaitSemaphores = &renderFinished_[currentFrame_], .swapchainCount = 1, .pSwapchains = &swapchain_, .pImageIndices = &imageIndex};
+    const VkPresentInfoKHR present{.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, .waitSemaphoreCount = 1, .pWaitSemaphores = &renderFinished_[imageIndex], .swapchainCount = 1, .pSwapchains = &swapchain_, .pImageIndices = &imageIndex};
     const VkResult result = vkQueuePresentKHR(presentQueue_, &present);
     if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR || acquire == VK_SUBOPTIMAL_KHR) recreateSwapchain();
     else check(result, "Presenting frame");
@@ -2164,6 +2212,15 @@ void Renderer::recreateSwapchain() {
 }
 
 void Renderer::destroySwapchain() {
+    // Destroy semaphores associated with the old swapchain.
+    for (auto semaphore : renderFinished_) {
+        if (semaphore != VK_NULL_HANDLE) {
+            vkDestroySemaphore(device_, semaphore, nullptr);
+        }
+    }
+
+    renderFinished_.clear();
+
     for (auto framebuffer : postFramebuffers_) vkDestroyFramebuffer(device_, framebuffer, nullptr);
     postFramebuffers_.clear();
     if (exposurePipeline_) vkDestroyPipeline(device_, exposurePipeline_, nullptr);
